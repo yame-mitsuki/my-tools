@@ -1,0 +1,1975 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ルービックキューブ作図ツール</title>
+<style>
+  :root { color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #ffffff; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 10px;
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: #ffffff; color: #222;
+    -webkit-text-size-adjust: 100%;
+  }
+  h1 { font-size: 17px; margin: 2px 0 8px; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  .panel {
+    border: 1px solid #bbb; border-radius: 8px;
+    padding: 10px; margin: 0 0 10px; background: #fafafa;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .row:last-child { margin-bottom: 0; }
+  .row .label { font-size: 13px; font-weight: bold; min-width: 3.2em; }
+  button {
+    font-size: 14px; padding: 7px 12px; border: 1px solid #888; border-radius: 6px;
+    background: #fff; color: #222; cursor: pointer; touch-action: manipulation;
+  }
+  button:active { background: #e8e8e8; }
+  button.sel { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+  button.primary { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  input[type="number"] { font-size: 15px; width: 5.2em; padding: 6px; border: 1px solid #888; border-radius: 6px; }
+  input[type="range"] { flex: 1 1 160px; height: 32px; }
+  textarea {
+    width: 100%; font-size: 12px; padding: 6px; border: 1px solid #888; border-radius: 6px;
+    word-break: break-all;
+  }
+  #canvas-wrap {
+    width: 100%; max-width: 560px; margin: 0 auto 10px;
+    aspect-ratio: 1 / 1; border: 1px solid #bbb; border-radius: 8px;
+    background: #eef1f4; overflow: hidden; touch-action: none;
+  }
+  #canvas-wrap canvas { display: block; }
+  /* 市松模様（透過の後ろに見せる）。色見本は常時、キャンバスは透過がある時だけ */
+  #bg-swatch, #canvas-wrap.checker-bg, .bg-preset-swatch.checker {
+    background-color: #ffffff;
+    background-image:
+      linear-gradient(45deg, #cccccc 25%, transparent 25%),
+      linear-gradient(-45deg, #cccccc 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #cccccc 75%),
+      linear-gradient(-45deg, transparent 75%, #cccccc 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  #bg-swatch {
+    width: 46px; height: 46px; border: 1px solid #888; border-radius: 6px;
+    position: relative; overflow: hidden; flex: none;
+  }
+  #bg-swatch-color { position: absolute; inset: 0; }
+  /* 背景の候補（プリセット）ボタン：小さな見本＋名前ラベル */
+  #bg-presets { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+  button.bg-preset {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 5px 6px 4px; font-size: 11px; line-height: 1.1;
+  }
+  .bg-preset-swatch {
+    width: 30px; height: 30px; border: 1px solid #888; border-radius: 5px;
+    display: block;
+  }
+  .bg-preset-name { font-size: 11px; color: #222; }
+  /* PNG保存ボタン：薄ピンク */
+  #btn-export-png { background: #ffd7e6; border-color: #d78cae; color: #222; }
+  #btn-export-png:active { background: #ffb9d2; }
+  .hint { font-size: 12px; color: #555; margin: 4px 0 0; }
+  #msg { font-size: 13px; color: #2b6cb0; min-height: 1.3em; margin: 6px 0; }
+  /* ゲームモード */
+  #game-bar { max-width: 560px; margin: 0 auto 6px; text-align: center; }
+  #game-timer { font-size: 42px; font-weight: bold; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #btn-undo { font-size: 19px; font-weight: bold; padding: 13px 26px; border-radius: 8px; }
+  #btn-redo { font-size: 19px; font-weight: bold; padding: 13px 26px; border-radius: 8px; }
+  #btn-flip { font-size: 16px; font-weight: bold; padding: 13px 18px; border-radius: 8px; }
+  #btn-pause { font-size: 16px; font-weight: bold; padding: 13px 18px; border-radius: 8px; }
+  /* 画面上部の赤文字案内 */
+  #top-note { color: #e60012; font-size: 13px; font-weight: bold; margin: 0 0 6px; }
+  /* ゲーム見出し：黒帯に白文字・大きめ */
+  #game-section h2 {
+    background: #222; color: #fff; font-size: 19px;
+    padding: 8px 12px; border-radius: 6px; margin: 0 0 10px;
+  }
+  .clear-time { color: #eb471f; }
+  /* クリア画面（花吹雪） */
+  #clear-overlay {
+    position: fixed; inset: 0; z-index: 60; overflow: hidden;
+    background: rgba(255, 250, 244, 0.93);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  #clear-overlay[hidden] { display: none; }
+  #clear-title { font-size: 58px; font-weight: bold; color: #eb471f; letter-spacing: 0.06em; }
+  #clear-time { font-size: 32px; font-weight: bold; color: #222; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  #clear-sub { font-size: 13px; color: #777; margin-top: 16px; }
+  .petal {
+    position: absolute; top: -6%; pointer-events: none;
+    border-radius: 90% 2px 90% 2px; opacity: 0.85;
+    animation-name: petal-fall; animation-timing-function: linear; animation-fill-mode: forwards;
+  }
+  @keyframes petal-fall {
+    to { transform: translate3d(var(--sway, 30px), 118vh, 0) rotate(620deg); }
+  }
+  /* パレット */
+  .swatch {
+    width: 40px; height: 40px; padding: 0; border: 2px solid #888; border-radius: 6px;
+    position: relative;
+  }
+  .swatch.sel { border-color: #000; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
+  .swatch .sw-name { position: absolute; left: 0; right: 0; bottom: -1px; font-size: 9px; text-align: center; }
+  .checker {
+    background: repeating-conic-gradient(#cfcfcf 0% 25%, #ffffff 0% 50%) 0 0 / 14px 14px;
+  }
+  /* 展開図 */
+  #net {
+    display: grid; gap: 3px; max-width: 170px;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+  }
+  .net-face {
+    aspect-ratio: 1 / 1; border: 2px solid #666; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: bold; cursor: pointer; user-select: none;
+    -webkit-user-select: none; touch-action: manipulation; text-align: center;
+  }
+  .net-face.clicked { outline: 2px dashed #ff7f00; outline-offset: 1px; }
+  .net-face.target { outline: 3px solid #e8590c; outline-offset: 1px; box-shadow: inset 0 0 0 3px rgba(232,89,12,0.4); }
+  #btn-inner-fill.target { outline: 3px solid #e8590c; outline-offset: 2px; }
+  /* 展開図と「内側を一括」パネルの横並び */
+  #net-row { display: flex; align-items: flex-start; }
+  #net-gap { flex: 0 1 84px; min-width: 10px; } /* 展開図のマス約2個分の間隔（狭い画面では縮む） */
+  #btn-inner-fill {
+    flex: 0 1 84px; width: 84px; height: 84px; min-width: 54px; padding: 0;
+    border: 2px solid #888; border-radius: 6px; position: relative; overflow: hidden;
+  }
+  #btn-inner-fill .inner-label {
+    position: absolute; top: 0; left: 0; right: 0; padding: 2px 0;
+    font-size: 11px; font-weight: bold; text-align: center; color: #222;
+    background: rgba(255,255,255,0.8);
+  }
+  #net-u { grid-area: 1 / 2; }
+  #net-l { grid-area: 2 / 1; }
+  #net-f { grid-area: 2 / 2; }
+  #net-r { grid-area: 2 / 3; }
+  #net-b { grid-area: 2 / 4; }
+  #net-d { grid-area: 3 / 2; }
+  #sel-info { font-size: 13px; margin-bottom: 8px; }
+  .angle-now { font-size: 18px; font-weight: bold; min-width: 4.2em; text-align: center; }
+</style>
+</head>
+<body>
+<p id="top-note">小キューブをタップすると、配色パレットが開きます</p>
+<h1>ルービックキューブ作図ツール（第1段階）</h1>
+<p id="msg"></p>
+
+<section class="panel" id="edit-panel" hidden>
+  <h2>小キューブの編集（展開図）</h2>
+  <div id="sel-info">未選択</div>
+  <div class="row" id="palette"></div>
+  <p class="hint">先に塗る面を選んでから、色を押すと塗れます。展開図の面をタップすると選択され（もう一度タップで解除、複数選択できます）、その状態で色を押すと、選択した面がその色に塗られます。展開図は小キューブ自身の面（ローカル面）です。太いオレンジの枠は選択中の面、点線の枠は3D側でクリックした面です。</p>
+  <div id="net-row">
+    <div id="net">
+      <div class="net-face" id="net-u" data-face="U">U 上</div>
+      <div class="net-face" id="net-l" data-face="L">L 左</div>
+      <div class="net-face" id="net-f" data-face="F">F 前</div>
+      <div class="net-face" id="net-r" data-face="R">R 右</div>
+      <div class="net-face" id="net-b" data-face="B">B 後</div>
+      <div class="net-face" id="net-d" data-face="D">D 下</div>
+    </div>
+    <div id="net-gap"></div>
+    <button id="btn-inner-fill" class="checker" type="button">
+      <span class="inner-label">内側を一括</span>
+    </button>
+  </div>
+  <p class="hint">右のパネルをタップすると、内側全体が塗る対象として選択されます（太いオレンジの枠が付きます）。その状態で色を押すと、全小キューブの内側の面だけを一括して塗ります（無色を押すと内側を全部無色に戻します）。パネルの色は、最後に内側へ塗った色です。</p>
+  <div class="row" style="margin-top:10px;">
+    <button id="btn-toggle-extras">その他の操作を開く</button>
+    <span style="font-size:13px;">配色の一括適用やシャッフルなどは、こちらの中にあります</span>
+  </div>
+  <div id="edit-extras" hidden>
+  <div class="row" style="margin-top:10px;">
+    <span class="label">全面を規定色にする</span>
+    <button id="btn-scheme-megahouse">メガハウス配色</button>
+    <button id="btn-scheme-tsukuda">ツクダ式配色</button>
+    <button id="btn-rotate-top">上面を変更</button>
+    <span style="font-size:13px;">現在の上面：<span id="top-color-name">白</span></span>
+  </div>
+  <div class="row" style="margin-top:10px;">
+    <button id="btn-shuffle">シャッフル</button>
+    <span style="font-size:13px;">実際に回せる手順でランダムに混ぜます</span>
+  </div>
+  <div class="row" style="margin-top:10px;">
+    <button id="btn-clear6">6面すべて無色</button>
+    <button id="btn-fill6">6面すべて選択色</button>
+    <button id="btn-close-edit">編集を閉じる</button>
+  </div>
+  </div>
+</section>
+
+<div id="game-bar" hidden>
+  <div id="game-timer">0:00.0</div>
+  <div id="game-paused-note" hidden style="font-size:15px;font-weight:bold;color:#d93a1e;">一時停止中</div>
+</div>
+<div id="canvas-wrap"></div>
+<div class="row" style="max-width:560px;margin:0 auto 8px;">
+  <span class="label">視点</span>
+  <button data-view="base">基本</button>
+  <button data-view="left">左斜め</button>
+  <button data-view="back">後ろ斜め</button>
+  <button data-view="front">正面</button>
+  <button data-view="top">真上</button>
+  <button data-view="bottom">下側</button>
+</div>
+<p class="hint" id="canvas-hint" style="max-width:560px;margin:0 auto 10px;">ドラッグで視点を少し回せます。ホイール／ピンチで拡大縮小。小キューブをタップ（クリック）すると、上の編集パネルにその展開図が開きます。</p>
+<div id="game-controls" hidden>
+  <div class="row" style="max-width:560px;margin:0 auto 8px;justify-content:center;">
+    <button id="btn-undo">↩ 一手戻す</button>
+    <button id="btn-redo">一手進む ↪</button>
+    <button id="btn-flip">ひっくり返す</button>
+  </div>
+  <div class="row" style="max-width:560px;margin:0 auto 8px;justify-content:center;">
+    <span class="label">持ち替え</span>
+    <button id="btn-rot-fwd">前に倒す</button>
+    <button id="btn-rot-back">後ろに倒す</button>
+    <button id="btn-rot-left">左に倒す</button>
+    <button id="btn-rot-right">右に倒す</button>
+    <button id="btn-rot-turn-l">左へ回す</button>
+    <button id="btn-rot-turn-r">右へ回す</button>
+  </div>
+  <div class="row" style="max-width:560px;margin:0 auto 10px;justify-content:center;">
+    <button id="btn-pause">一時停止</button>
+    <button id="btn-giveup">ギブアップ</button>
+  </div>
+</div>
+
+<section class="panel" id="rotate-panel">
+  <h2>層の回転</h2>
+  <div class="row">
+    <span class="label">軸</span>
+    <span id="axis-btns">
+      <button data-axis="0">X（左右）</button>
+      <button data-axis="1">Y（上下）</button>
+      <button data-axis="2">Z（前後）</button>
+    </span>
+  </div>
+  <div class="row">
+    <span class="label">層</span>
+    <span id="layer-btns">
+      <button data-layer="-1"></button>
+      <button data-layer="0"></button>
+      <button data-layer="1"></button>
+    </span>
+    <button id="btn-pos-reset" style="margin-left:auto;">位置を元に戻す</button>
+  </div>
+  <div class="row">
+    <span class="label">角度</span>
+    <input type="range" id="angle-slider" min="-360" max="360" step="1" value="0">
+    <span class="angle-now"><span id="angle-val">0</span>°</span>
+    <input type="number" id="angle-num" min="-360" max="360" step="1" value="0">
+  </div>
+  <div class="row">
+    <button data-angle="-90">-90°</button>
+    <button data-angle="-45">-45°</button>
+    <button data-angle="45">+45°</button>
+    <button data-angle="90">+90°</button>
+    <button id="btn-cancel-rot">0に戻す</button>
+    <button id="btn-commit-rot" class="primary">確定</button>
+  </div>
+  <div class="row">
+    <label style="font-size:14px;"><input type="checkbox" id="chk-chevron" checked> シェブロン表示</label>
+    <button id="btn-chevron-flip" type="button">⇔ シェブロンの向き</button>
+    <label style="font-size:14px;"><input type="checkbox" id="chk-highlight" checked> アクティブ表示</label>
+    <label style="font-size:14px;"><input type="checkbox" id="chk-preview"> 出力プレビュー</label>
+  </div>
+  <p class="hint">スライダーを動かすとプレビュー表示になります。「確定」でその角度（45°などの途中角度でも）を状態に焼き込みます。軸や層を切り替えると、未確定の角度は自動で確定されます。</p>
+</section>
+
+<section class="panel" id="share-panel">
+  <h2>状態の共有</h2>
+  <div class="row">
+    <button id="btn-copy-state">状態をコピー</button>
+    <button id="btn-copy-url">URLをコピー</button>
+    <button id="btn-reset">リセット（全無色）</button>
+  </div>
+  <textarea id="state-text" rows="4" placeholder="状態文字列（RCW1:〜）をここに貼り付けて「読み込む」を押すと復元できます"></textarea>
+  <div class="row" style="margin-top:8px;">
+    <button id="btn-import" class="primary">読み込む</button>
+  </div>
+  <div style="font-weight:bold;font-size:13px;margin:12px 0 4px;">背景</div>
+  <div class="row">
+    <span class="label">色見本</span>
+    <div id="bg-swatch"><div id="bg-swatch-color"></div></div>
+    <span style="font-size:12px;color:#555;">透過があると、後ろに市松模様が見えます</span>
+  </div>
+  <div class="row">
+    <span class="label">候補</span>
+    <div id="bg-presets"></div>
+  </div>
+  <div class="row">
+    <span class="label">R</span>
+    <input type="range" id="bg-r-slider" min="0" max="255" step="1" value="238">
+    <input type="number" id="bg-r-num" min="0" max="255" step="1" value="238">
+  </div>
+  <div class="row">
+    <span class="label">G</span>
+    <input type="range" id="bg-g-slider" min="0" max="255" step="1" value="241">
+    <input type="number" id="bg-g-num" min="0" max="255" step="1" value="241">
+  </div>
+  <div class="row">
+    <span class="label">B</span>
+    <input type="range" id="bg-b-slider" min="0" max="255" step="1" value="244">
+    <input type="number" id="bg-b-num" min="0" max="255" step="1" value="244">
+  </div>
+  <div class="row">
+    <span class="label">透過度</span>
+    <input type="range" id="bg-t-slider" min="0" max="100" step="1" value="0">
+    <input type="number" id="bg-t-num" min="0" max="100" step="1" value="0">
+    <span style="font-size:13px;">％（0＝不透明）</span>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <span class="label">画像</span>
+    <button id="btn-export-png">画像を保存（PNG）</button>
+    <span style="font-size:12px;color:#555;">背景の設定（透過含む）がそのまま反映されます</span>
+  </div>
+</section>
+
+<section class="panel" id="game-section">
+  <h2>ゲーム（解くモード）</h2>
+  <div class="row">
+    <span class="label">手数</span>
+    <span id="scramble-btns">
+      <button data-scramble="10">10手</button>
+      <button data-scramble="20" class="sel">20手</button>
+      <button data-scramble="30">30手</button>
+    </span>
+  </div>
+  <div class="row">
+    <button id="btn-game-tsukuda">ゲーム（ツクダ式）</button>
+    <button id="btn-game-megahouse">ゲーム（メガハウス）</button>
+  </div>
+  <div style="font-weight:bold;font-size:13px;margin:8px 0 4px;">ランキング（クリアタイム上位3件）</div>
+  <div id="game-ranking" style="font-size:13px;line-height:1.6;"></div>
+  <div style="font-weight:bold;font-size:13px;margin:8px 0 4px;">履歴（直近10件）</div>
+  <div id="game-history" style="font-size:13px;line-height:1.6;"></div>
+  <p class="hint">ボタンを押すと、その配色で全面を塗ってからシャッフルし、解くモードに入ります。面をスワイプすると層が回り、最初の一手でタイマーが始まります。記録はこの端末のブラウザに保存され、ギブアップは記録されません。ゲーム中は「持ち替え」ボタンでキューブ全体の向きを変えられます（手数には入らず、タイマーも始まりません）。「ひっくり返す」は全体を手前に180°回します。「↩ 一手戻す」で直前の回転を取り消せ、「一手進む ↪」で取り消した手をやり直せます。クリアすると桜の花吹雪のクリア画面が出ます。シャッフルの手数は10手／20手／30手から選べます。ゲーム中は「一時停止」でタイマーを止められます（止めている間はスワイプ回転も持ち替えもできません。再開で続きから計測します）。</p>
+</section>
+
+<div id="clear-overlay" hidden>
+  <div id="clear-title">クリア！</div>
+  <div id="clear-time">0:00.0</div>
+  <div id="clear-sub">タップで閉じる</div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/*__PURE_START__*/
+// ===== 定数（仕様書 第3章）=====
+const COLORS = [null, '#FFFFFF', '#003DA5', '#BA0C2F', '#FE5000', '#FFD700', '#009A44', '#ffec9e'];
+const COLOR_NAMES = ['無色', '白', '青', '赤', '橙', '黄', '緑', 'アクティブ'];
+// 面の裏側用のパステル版の表示色。色データ自体は変えず、表示だけを差し替える。
+// 薄黄色を混ぜると緑や青が濁るため、色ごとに決めたパステル色を使う。
+const PASTEL_COLORS = [null, '#ffedbe', '#8fc1ee', '#f4a7bd', '#ffbf8f', '#ffec9e', '#8fe0b0', '#fff7cf'];
+// 表示色の決定（純粋関数）：面の表側（法線側）は常時元の色、裏側は常時その色のパステル版で描く。
+// 選んだ層かどうかには関係なく、全ての色付き面に適用する（裏から透けて見える面がパステル色になる）。
+function resolveFrontColor(colorIdx) {
+  if (!colorIdx) return null;
+  return COLORS[colorIdx];
+}
+function resolveBackColor(colorIdx) {
+  if (!colorIdx) return null;
+  return PASTEL_COLORS[colorIdx];
+}
+// 面の表示（表示色と不透明度）の決定（純粋関数）
+// アクティブ表示がオンでゲームモードでなく、選択中の層に属し、塗り直しによる免除もない面は、
+// データの色ではなく色番号7（アクティブ）で表示する（データが無色の面も表示される）。
+// アクティブ表示の面と、データが7（アクティブ）の面は、編集画面では半透明（0.55）、
+// 出力プレビューでは不透明（1）。それ以外の色付き面は編集画面0.92、プレビュー1。
+// データが無色で上書き表示の対象でもない面は colorIdx 0（非表示）。
+function resolveFaceDisplay(dataColor, inLayer, exempt, activeOn, inGame, previewOn) {
+  if (activeOn && !inGame && inLayer && !exempt) {
+    return { colorIdx: 7, opacity: previewOn ? 1 : 0.55 };
+  }
+  if (!dataColor) return { colorIdx: 0, opacity: previewOn ? 1 : 0.92 };
+  return { colorIdx: dataColor, opacity: previewOn ? 1 : (dataColor === 7 ? 0.55 : 0.92) };
+}
+const FACE_LIST = ['U', 'D', 'L', 'R', 'F', 'B'];
+const PAYLOAD_LEN = 61 + 27 * 3 * 4 + 27 * 4 * 4; // 面486bit→61B + 位置float32 + 姿勢float32 = 817
+
+// ===== クォータニオン／ベクトル演算（純粋関数）=====
+function quatFromAxisAngle(axisIdx, deg) {
+  const half = deg * Math.PI / 360;
+  const s = Math.sin(half), c = Math.cos(half);
+  const q = [0, 0, 0, c];
+  q[axisIdx] = s;
+  return q;
+}
+function quatMultiply(a, b) { // a⊗b（bを先に適用し、次にa）
+  const ax = a[0], ay = a[1], az = a[2], aw = a[3];
+  const bx = b[0], by = b[1], bz = b[2], bw = b[3];
+  return [
+    aw * bx + ax * bw + ay * bz - az * by,
+    aw * by - ax * bz + ay * bw + az * bx,
+    aw * bz + ax * by - ay * bx + az * bw,
+    aw * bw - ax * bx - ay * by - az * bz
+  ];
+}
+function quatRotateVec(q, v) {
+  const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+  const tx = 2 * (qy * v[2] - qz * v[1]);
+  const ty = 2 * (qz * v[0] - qx * v[2]);
+  const tz = 2 * (qx * v[1] - qy * v[0]);
+  return [
+    v[0] + qw * tx + (qy * tz - qz * ty),
+    v[1] + qw * ty + (qz * tx - qx * tz),
+    v[2] + qw * tz + (qx * ty - qy * tx)
+  ];
+}
+
+// ===== シェブロンの配置計算（純粋関数）=====
+// ローカル面の法線（小キューブ自身の座標系）
+const FACE_NORMALS = {
+  U: [0, 1, 0], D: [0, -1, 0], L: [-1, 0, 0], R: [1, 0, 0], F: [0, 0, 1], B: [0, 0, -1]
+};
+// 選択中の層に属する小キューブの「実際の面」の上にシェブロンを置くための配置を計算する。
+// 格子平面を前提にせず、各小キューブの姿勢（quat）から世界法線を求めるので、
+// 45度で確定した層でも面に埋まらない。
+// 採用条件：(1) 世界法線が回転軸にほぼ垂直（軸回転では法線と軸のなす角は不変なので安定）。
+// (2) 面の中心の軸からの距離が 1.35 以上（外周面だけ。45度回転後の窪みの壁＝約1.12には付けない）。
+// 戻り値: [{ position:[x,y,z], t:[...], b:[...], n:[...] }]（t=向き, b=面内のもう1軸, n=法線）
+function computeChevronPlacements(cubies, axisIdx, layer, sign) {
+  const omega = [0, 0, 0]; omega[axisIdx] = 1;
+  const out = [];
+  for (const c of cubies) {
+    if (Math.round(c.pos[axisIdx]) !== layer) continue;
+    for (const f of FACE_LIST) {
+      const nw = quatRotateVec(c.quat, FACE_NORMALS[f]);
+      const dotAxis = nw[0] * omega[0] + nw[1] * omega[1] + nw[2] * omega[2];
+      if (Math.abs(dotAxis) >= 0.5) continue; // 軸に平行な面は対象外
+      const fc = [c.pos[0] + nw[0] * 0.5, c.pos[1] + nw[1] * 0.5, c.pos[2] + nw[2] * 0.5];
+      const along = fc[0] * omega[0] + fc[1] * omega[1] + fc[2] * omega[2];
+      const radial = Math.sqrt(Math.max(0,
+        fc[0] * fc[0] + fc[1] * fc[1] + fc[2] * fc[2] - along * along));
+      if (radial < 1.35) continue; // 内側の面・窪みの壁には付けない
+      // 回転方向ベクトル v = ω × fc を面内に投影したものがシェブロンの向き
+      const v = [
+        omega[1] * fc[2] - omega[2] * fc[1],
+        omega[2] * fc[0] - omega[0] * fc[2],
+        omega[0] * fc[1] - omega[1] * fc[0]
+      ];
+      const vn = v[0] * nw[0] + v[1] * nw[1] + v[2] * nw[2];
+      let t = [v[0] - vn * nw[0], v[1] - vn * nw[1], v[2] - vn * nw[2]];
+      const len = Math.hypot(t[0], t[1], t[2]);
+      if (len < 1e-6) continue;
+      t = [t[0] / len * sign, t[1] / len * sign, t[2] / len * sign];
+      const b = [ // 面内のもう1軸（右手系：t × b = n となるよう b = n × t）
+        nw[1] * t[2] - nw[2] * t[1],
+        nw[2] * t[0] - nw[0] * t[2],
+        nw[0] * t[1] - nw[1] * t[0]
+      ];
+      out.push({
+        position: [fc[0] + nw[0] * 0.05, fc[1] + nw[1] * 0.05, fc[2] + nw[2] * 0.05],
+        t, b, n: nw
+      });
+    }
+  }
+  return out;
+}
+
+// ===== 状態データ（仕様書 第3章：27個×6面、位置と姿勢を分離保持）=====
+function createState() {
+  const cubies = [];
+  for (let z = -1; z <= 1; z++)
+    for (let y = -1; y <= 1; y++)
+      for (let x = -1; x <= 1; x++) {
+        cubies.push({
+          id: (x + 1) + 3 * (y + 1) + 9 * (z + 1),
+          faces: { U: 0, D: 0, L: 0, R: 0, F: 0, B: 0 },
+          pos: [x, y, z],
+          quat: [0, 0, 0, 1]
+        });
+      }
+  cubies.sort((a, b) => a.id - b.id);
+  return { version: 1, cubies };
+}
+
+// プレビュー回転を加味した実効変換。preview = {axisIdx, layer, angleDeg} | null
+function effectiveTransform(cubie, preview) {
+  if (preview && preview.angleDeg !== 0 &&
+      Math.round(cubie.pos[preview.axisIdx]) === preview.layer) {
+    const q = quatFromAxisAngle(preview.axisIdx, preview.angleDeg);
+    return { pos: quatRotateVec(q, cubie.pos), quat: quatMultiply(q, cubie.quat) };
+  }
+  return { pos: cubie.pos, quat: cubie.quat };
+}
+
+// プレビュー回転を状態へ焼き込む（任意角度のまま保持できる：位置・姿勢は浮動小数で保持）
+function commitPreview(state, preview) {
+  if (!preview || preview.angleDeg === 0) return;
+  const q = quatFromAxisAngle(preview.axisIdx, preview.angleDeg);
+  for (const c of state.cubies) {
+    if (Math.round(c.pos[preview.axisIdx]) === preview.layer) {
+      c.pos = quatRotateVec(q, c.pos);
+      c.quat = quatMultiply(q, c.quat);
+    }
+  }
+}
+
+// ===== シリアライズ（仕様書 第5章：RCW1形式）=====
+// レイアウト: [version=1][flags(bit0=圧縮)] + 本体
+// 本体: 面データ(27個×6面×3bit=486bit→61B) + 位置(27×3 float32 LE) + 姿勢(27×4 float32 LE)
+function encodePayload(state) {
+  const out = new Uint8Array(PAYLOAD_LEN);
+  // 面データ（3bitパック）
+  let acc = 0, nbits = 0, idx = 0;
+  for (const c of state.cubies) {
+    for (const f of FACE_LIST) {
+      acc |= (c.faces[f] & 7) << nbits;
+      nbits += 3;
+      if (nbits >= 8) { out[idx++] = acc & 0xff; acc >>= 8; nbits -= 8; }
+    }
+  }
+  if (nbits > 0) out[idx++] = acc & 0xff;
+  // 位置・姿勢
+  const dv = new DataView(out.buffer);
+  let off = 61;
+  for (const c of state.cubies) { for (let i = 0; i < 3; i++) { dv.setFloat32(off, c.pos[i], true); off += 4; } }
+  for (const c of state.cubies) { for (let i = 0; i < 4; i++) { dv.setFloat32(off, c.quat[i], true); off += 4; } }
+  return out;
+}
+function decodePayload(bytes) {
+  if (bytes.length !== PAYLOAD_LEN) throw new Error('データ長が不正です (' + bytes.length + ')');
+  const state = createState();
+  let acc = 0, nbits = 0, idx = 0;
+  for (const c of state.cubies) {
+    for (const f of FACE_LIST) {
+      while (nbits < 3) { acc |= bytes[idx++] << nbits; nbits += 8; }
+      c.faces[f] = acc & 7;
+      acc >>= 3; nbits -= 3;
+    }
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let off = 61;
+  for (const c of state.cubies) { for (let i = 0; i < 3; i++) { c.pos[i] = dv.getFloat32(off, true); off += 4; } }
+  for (const c of state.cubies) { for (let i = 0; i < 4; i++) { c.quat[i] = dv.getFloat32(off, true); off += 4; } }
+  return state;
+}
+function bytesToB64url(bytes) {
+  let s = '';
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  }
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlToBytes(str) {
+  let b = String(str).replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  const bin = atob(b);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function maybeCompress(bytes) {
+  if (typeof CompressionStream === 'undefined') return { data: bytes, compressed: false };
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const buf = await new Response(stream).arrayBuffer();
+    const out = new Uint8Array(buf);
+    return out.length < bytes.length ? { data: out, compressed: true } : { data: bytes, compressed: false };
+  } catch (e) { return { data: bytes, compressed: false }; }
+}
+async function maybeDecompress(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const buf = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buf);
+}
+async function serializeState(state) {
+  const raw = encodePayload(state);
+  const packed = await maybeCompress(raw);
+  const out = new Uint8Array(2 + packed.data.length);
+  out[0] = 1;
+  out[1] = packed.compressed ? 1 : 0;
+  out.set(packed.data, 2);
+  return 'RCW1:' + bytesToB64url(out);
+}
+async function deserializeState(str) {
+  const text = String(str).trim();
+  const m = text.match(/RCW1[:_]([A-Za-z0-9\-_]+)/);
+  const bytes = b64urlToBytes(m ? m[1] : text);
+  if (bytes.length < 2 || bytes[0] !== 1) throw new Error('RCW1形式のデータではありません');
+  const body = bytes[1] === 1 ? await maybeDecompress(bytes.subarray(2)) : bytes.subarray(2);
+  return decodePayload(body);
+}
+
+// ===== 配色（全面を規定色にする。色番号: 1=白 2=青 3=赤 4=橙 5=黄 6=緑）=====
+const DIR_VECTORS = { U: [0, 1, 0], D: [0, -1, 0], L: [-1, 0, 0], R: [1, 0, 0], F: [0, 0, 1], B: [0, 0, -1] };
+const SCHEMES = {
+  // メガハウス配色: 白の反対=黄、緑の反対=青、赤の反対=オレンジ
+  megahouse: { U: 1, D: 5, F: 6, B: 2, R: 3, L: 4 },
+  // ツクダ式配色: 白の反対=青、緑の反対=黄、赤の反対=オレンジ
+  tsukuda: { U: 1, D: 2, F: 6, B: 5, R: 3, L: 4 }
+};
+// 外側を向いた面だけを配色し、内側の面は無色（透明）にする。位置は初期位置（id）基準。
+function paintScheme(st, scheme) {
+  for (const c of st.cubies) {
+    const ix = (c.id % 3) - 1;
+    const iy = (Math.floor(c.id / 3) % 3) - 1;
+    const iz = Math.floor(c.id / 9) - 1;
+    c.faces.U = iy === 1 ? scheme.U : 0;
+    c.faces.D = iy === -1 ? scheme.D : 0;
+    c.faces.R = ix === 1 ? scheme.R : 0;
+    c.faces.L = ix === -1 ? scheme.L : 0;
+    c.faces.F = iz === 1 ? scheme.F : 0;
+    c.faces.B = iz === -1 ? scheme.B : 0;
+  }
+}
+
+// ===== スクランブル（実際に回せる手順の列。必ず組み上げられる状態になる）=====
+function makeScramble(count, rand) {
+  const angles = [90, -90, 180];
+  const moves = [];
+  let prevAxis = -1, prevLayer = 0;
+  for (let i = 0; i < count; i++) {
+    let axisIdx, layer;
+    do {
+      axisIdx = Math.floor(rand() * 3);
+      layer = Math.floor(rand() * 3) - 1;
+    } while (axisIdx === prevAxis && layer === prevLayer); // 同じ層の連続は避ける
+    prevAxis = axisIdx; prevLayer = layer;
+    moves.push({ axisIdx, layer, angleDeg: angles[Math.floor(rand() * angles.length)] });
+  }
+  return moves;
+}
+function applyMoves(st, moves) {
+  for (const m of moves) commitPreview(st, m);
+}
+
+// ===== 全体回転（持ち替え。ゲームモード用）=====
+// 全27小キューブの位置と姿勢へ同じ回転を適用する。層の回転ではないので「手」にはならない。
+// 向きの意味（現在の向き基準）: 前に倒す=(X,+90)で上面が前面へ、後ろに倒す=(X,-90)で上面が後面へ、
+// 左に倒す=(Z,+90)で上面が左面へ、右に倒す=(Z,-90)で上面が右面へ、
+// 左へ回す=(Y,+90)で前面が右面へ、右へ回す=(Y,-90)で前面が左面へ来る。
+function applyWholeRotation(st, axisIdx, angleDeg) {
+  if (!angleDeg) return;
+  const q = quatFromAxisAngle(axisIdx, angleDeg);
+  for (const c of st.cubies) {
+    c.pos = quatRotateVec(q, c.pos);
+    c.quat = quatMultiply(q, c.quat);
+  }
+}
+
+// ===== スワイプによる回転の決定（ゲームモード用）=====
+// 面の法線 normal（世界方向の単位軸ベクトル）、触れた小キューブの位置 cubiePos（丸めた座標）、
+// 面内でのスワイプ方向 swipeDir（世界ベクトル）から、回転 {axisIdx, layer, angleDeg(±90)} を返す。
+// 回転軸 u = normal × d（d はスワイプ方向を面内の支配的な軸へスナップしたもの）とし、
+// u の正方向への90°回転で、触れた面の中心が d の向きへ動く。
+function decideSwipeRotation(normal, cubiePos, swipeDir) {
+  const dn = swipeDir[0] * normal[0] + swipeDir[1] * normal[1] + swipeDir[2] * normal[2];
+  const t = [
+    swipeDir[0] - dn * normal[0],
+    swipeDir[1] - dn * normal[1],
+    swipeDir[2] - dn * normal[2]
+  ];
+  let ti = 0;
+  for (let i = 1; i < 3; i++) if (Math.abs(t[i]) > Math.abs(t[ti])) ti = i;
+  const d = [0, 0, 0];
+  d[ti] = Math.sign(t[ti]) || 1;
+  const u = [
+    normal[1] * d[2] - normal[2] * d[1],
+    normal[2] * d[0] - normal[0] * d[2],
+    normal[0] * d[1] - normal[1] * d[0]
+  ];
+  let axisIdx = 0;
+  for (let i = 1; i < 3; i++) if (Math.abs(u[i]) > Math.abs(u[axisIdx])) axisIdx = i;
+  return { axisIdx, layer: Math.round(cubiePos[axisIdx]), angleDeg: 90 * Math.sign(u[axisIdx]) };
+}
+
+// ===== クリア判定 =====
+// 6方向それぞれ、その方向の外側面9枚の色が全て同じ（無色でない）ならクリア。
+function isSolved(st) {
+  for (const f of FACE_LIST) {
+    const dir = DIR_VECTORS[f];
+    let col = null;
+    for (const c of st.cubies) {
+      const rp = c.pos.map(v => Math.round(v));
+      if (rp[0] * dir[0] + rp[1] * dir[1] + rp[2] * dir[2] !== 1) continue;
+      // 世界方向 dir を向いているローカル面の色を調べる
+      let color = 0;
+      for (const g of FACE_LIST) {
+        const w = quatRotateVec(c.quat, DIR_VECTORS[g]).map(v => Math.round(v));
+        if (w[0] === dir[0] && w[1] === dir[1] && w[2] === dir[2]) { color = c.faces[g]; break; }
+      }
+      if (color === 0) return false;
+      if (col === null) col = color;
+      else if (color !== col) return false;
+    }
+  }
+  return true;
+}
+
+// ===== ゲーム記録（整形・並べ替え）=====
+function rankRecords(records, n) {
+  return records.slice().sort((a, b) => a.timeMs - b.timeMs).slice(0, n);
+}
+function historyRecords(records, n) {
+  return records.slice(-n); // 直近n件を、試した順（古い→新しい）のまま
+}
+function formatTime(ms) {
+  const tenths = Math.round(ms / 100);
+  const m = Math.floor(tenths / 600);
+  const s = Math.floor((tenths % 600) / 10);
+  const d = tenths % 10;
+  return m + ':' + String(s).padStart(2, '0') + '.' + d;
+}
+// 経過時間（秒数計測）から一時停止の区間を差し引く。
+// pausedTotal=確定した停止時間の合計、pauseStart=現在停止中ならその開始時刻（停止中でなければ null）。
+function elapsedExcludingPauses(now, startTime, pausedTotal, pauseStart) {
+  let el = now - startTime - pausedTotal;
+  if (pauseStart !== null) el -= (now - pauseStart);
+  return el;
+}
+
+// ===== 背景色（RGB＋透過度）の決定（純粋関数）=====
+// t は透過度％（0＝不透明、100＝完全透過）。初期値は従来の背景色 #eef1f4 で不透明。
+const BG_DEFAULT = { r: 238, g: 241, b: 244, t: 0 };
+function clampChannel(v, max) {
+  v = Math.round(Number(v));
+  if (!Number.isFinite(v)) v = 0;
+  return Math.min(max, Math.max(0, v));
+}
+function normalizeBackground(bg) {
+  bg = bg || {};
+  return {
+    r: clampChannel(bg.r === undefined ? BG_DEFAULT.r : bg.r, 255),
+    g: clampChannel(bg.g === undefined ? BG_DEFAULT.g : bg.g, 255),
+    b: clampChannel(bg.b === undefined ? BG_DEFAULT.b : bg.b, 255),
+    t: clampChannel(bg.t === undefined ? BG_DEFAULT.t : bg.t, 100)
+  };
+}
+function bgAlpha(t) { return 1 - clampChannel(t, 100) / 100; } // 透過度％→アルファ値
+function bgRgbaCss(bg) {
+  const n = normalizeBackground(bg);
+  return 'rgba(' + n.r + ',' + n.g + ',' + n.b + ',' + bgAlpha(n.t) + ')';
+}
+function serializeBackground(bg) { return JSON.stringify(normalizeBackground(bg)); }
+function parseBackground(json) {
+  if (!json) return { r: BG_DEFAULT.r, g: BG_DEFAULT.g, b: BG_DEFAULT.b, t: BG_DEFAULT.t };
+  try {
+    return normalizeBackground(JSON.parse(json));
+  } catch (e) {
+    return { r: BG_DEFAULT.r, g: BG_DEFAULT.g, b: BG_DEFAULT.b, t: BG_DEFAULT.t };
+  }
+}
+// 背景の候補（プリセット）。タップで背景をその色に切り替える。
+// 透明だけは RGB を現在の値のままにして、透過度だけを100にする
+// （透過度を下げ直した時に、直前の色がそのまま戻るようにするため）。
+const BG_PRESETS = [
+  { name: 'デフォルト', r: 238, g: 241, b: 244, t: 0 },
+  { name: '白', r: 255, g: 255, b: 255, t: 0 },
+  { name: '黒', r: 0, g: 0, b: 0, t: 0 },
+  { name: 'クリーム', r: 255, g: 248, b: 231, t: 0 },
+  { name: '水色', r: 216, g: 236, b: 247, t: 0 },
+  { name: 'ピンク', r: 253, g: 231, b: 240, t: 0 },
+  { name: '緑', r: 226, g: 242, b: 228, t: 0 },
+  { name: '透明', t: 100 }
+];
+function applyBgPreset(current, preset) {
+  const base = normalizeBackground(current);
+  preset = preset || {};
+  return normalizeBackground({
+    r: preset.r === undefined ? base.r : preset.r,
+    g: preset.g === undefined ? base.g : preset.g,
+    b: preset.b === undefined ? base.b : preset.b,
+    t: preset.t === undefined ? base.t : preset.t
+  });
+}
+/*__PURE_END__*/
+
+// ===== アプリ状態 =====
+let state = createState();
+let preview = { axisIdx: 0, layer: 1, angleDeg: 0 };
+let selectedId = null;      // 選択中の小キューブid
+let selectedFace = null;    // 3Dでクリックしたローカル面
+let selectedColor = 2;      // パレットの選択色（初期値：青）
+let paintTargetFaces = new Set(); // 展開図で選択中の面（複数選択可）
+let paintTargetInner = false;     // 「内側を一括」が塗装対象として選択中か
+// アクティブ上書き表示の免除（'キューブid:面' の集合）。
+// アクティブな層の小キューブの面を編集パネルで塗り直すと、その面だけ上書き表示から外れて
+// 塗った色で出る。軸または層の選択が変わるまで有効で、配色の一括適用・シャッフル・
+// 読み込み・リセットでは全部消える。
+const activeExempt = new Set();
+// 小キューブが現在選択中の層（シェブロンが示す層）に属するか
+function isInActiveLayer(c) { return Math.round(c.pos[preview.axisIdx]) === preview.layer; }
+// 塗った面を免除へ登録する（アクティブな層の小キューブの面だけが対象）
+function exemptPaintedFace(c, f) { if (isInActiveLayer(c)) activeExempt.add(c.id + ':' + f); }
+let lastChevronSign = 1;    // シェブロンの向き（角度の符号）
+
+const msgEl = document.getElementById('msg');
+function setMsg(t) { msgEl.textContent = t || ''; }
+
+// ===== 作図状態の自動保存 =====
+// 作図モードで状態が変わるたびに、状態文字列を localStorage へ保存し、次回開いた時に復元する。
+// ゲームモード中（およびゲーム開始時の配色・シャッフル）は上書きしない。
+const AUTOSAVE_KEY = 'cubeToolDrawingState';
+let suppressAutoSave = false; // ゲーム開始処理の中では true にして保存を止める
+async function autoSave() {
+  if (gameMode || suppressAutoSave) return;
+  try { localStorage.setItem(AUTOSAVE_KEY, await serializeState(state)); } catch (e) { /* 保存できない環境では何もしない */ }
+}
+
+// ===== Three.js 描画 =====
+const wrap = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+scene.background = null; // 背景はレンダラーのクリア色（アルファ付き）で描き、透過をPNGにも残す
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0xeef1f4, 1); // 初期値。直後に背景設定（保存値）が適用される
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+wrap.appendChild(renderer.domElement);
+
+const CUBIE_SIZE = 0.95;
+const FACE_OFF = CUBIE_SIZE / 2 + 0.001;
+const facePlaneDefs = [
+  { face: 'F', pos: [0, 0, FACE_OFF], rot: [0, 0, 0] },
+  { face: 'B', pos: [0, 0, -FACE_OFF], rot: [0, Math.PI, 0] },
+  { face: 'R', pos: [FACE_OFF, 0, 0], rot: [0, Math.PI / 2, 0] },
+  { face: 'L', pos: [-FACE_OFF, 0, 0], rot: [0, -Math.PI / 2, 0] },
+  { face: 'U', pos: [0, FACE_OFF, 0], rot: [-Math.PI / 2, 0, 0] },
+  { face: 'D', pos: [0, -FACE_OFF, 0], rot: [Math.PI / 2, 0, 0] }
+];
+const boxGeo = new THREE.BoxGeometry(CUBIE_SIZE, CUBIE_SIZE, CUBIE_SIZE);
+const planeGeo = new THREE.PlaneGeometry(0.94, 0.94);
+const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+// 選択中の層の見分けは、面そのものをアクティブ色で上書き表示することで行う（refreshFaceColors 側）。
+
+const cubieViews = new Map(); // id -> {group, faceMats:{face->{front,back}}, edgeMat, hitbox}
+for (const c of state.cubies) {
+  const group = new THREE.Group();
+  const faceMats = {};
+  for (const def of facePlaneDefs) {
+    // 1つの面を表裏2枚で描く：表側（法線側）は元の色（FrontSide）、裏側はパステル色（BackSide）
+    const frontMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.92,
+      side: THREE.FrontSide, depthWrite: false
+    });
+    const backMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.92,
+      side: THREE.BackSide, depthWrite: false
+    });
+    const frontMesh = new THREE.Mesh(planeGeo, frontMat);
+    frontMesh.position.set(def.pos[0], def.pos[1], def.pos[2]);
+    frontMesh.rotation.set(def.rot[0], def.rot[1], def.rot[2]);
+    frontMesh.renderOrder = 1;
+    group.add(frontMesh);
+    const backMesh = new THREE.Mesh(planeGeo, backMat);
+    backMesh.position.set(def.pos[0], def.pos[1], def.pos[2]);
+    backMesh.rotation.set(def.rot[0], def.rot[1], def.rot[2]);
+    backMesh.renderOrder = 1;
+    group.add(backMesh);
+    faceMats[def.face] = { front: frontMat, back: backMat };
+  }
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), edgeMat);
+  edges.renderOrder = 2;
+  group.add(edges);
+  const hitbox = new THREE.Mesh(boxGeo, hitMat);
+  hitbox.userData.cubieId = c.id;
+  group.add(hitbox);
+  scene.add(group);
+  cubieViews.set(c.id, { group, faceMats, edgeMat, hitbox });
+}
+const hitboxes = Array.from(cubieViews.values()).map(v => v.hitbox);
+
+function refreshFaceColors() {
+  const activeOn = chkHighlight.checked;
+  const previewOn = chkPreview.checked;
+  for (const c of state.cubies) {
+    const view = cubieViews.get(c.id);
+    const inLayer = isInActiveLayer(c);
+    for (const f of FACE_LIST) {
+      const mats = view.faceMats[f];
+      // 表示色と不透明度は純粋関数で決める（アクティブな層の面はデータの色ではなく
+      // アクティブ色で上書き表示する。ただし塗り直した面は免除されてデータの色で出る）
+      const disp = resolveFaceDisplay(c.faces[f], inLayer,
+        activeExempt.has(c.id + ':' + f), activeOn, gameMode, previewOn);
+      mats.front.visible = disp.colorIdx !== 0;
+      mats.back.visible = disp.colorIdx !== 0;
+      if (disp.colorIdx !== 0) {
+        mats.front.color.set(resolveFrontColor(disp.colorIdx));
+        mats.back.color.set(resolveBackColor(disp.colorIdx));
+        mats.front.opacity = disp.opacity;
+        mats.back.opacity = disp.opacity;
+      }
+    }
+    view.edgeMat.color.set(c.id === selectedId ? 0xff7f00 : 0x333333);
+  }
+}
+function refreshTransforms() {
+  for (const c of state.cubies) {
+    const t = effectiveTransform(c, preview);
+    const view = cubieViews.get(c.id);
+    view.group.position.set(t.pos[0], t.pos[1], t.pos[2]);
+    view.group.quaternion.set(t.quat[0], t.quat[1], t.quat[2], t.quat[3]);
+  }
+  // シェブロンの層グループにもプレビュー回転をそのまま適用する
+  const q = quatFromAxisAngle(preview.axisIdx, preview.angleDeg);
+  chevronGroup.quaternion.set(q[0], q[1], q[2], q[3]);
+}
+
+// ===== シェブロン（選択中レイヤーの回転方向表示）=====
+// 層の外周側面に、回転方向を向いた「>」形を各小キューブの外向き面へ1つずつ置く。
+// 位置・向きは保存済み座標（プレビュー前）で組み立て、グループごとプレビュー回転させる。
+const chevronGroup = new THREE.Group();
+scene.add(chevronGroup);
+const chkChevron = document.getElementById('chk-chevron');
+let chevronSign = 1; // シェブロンの向き（+ボタンで正方向、-ボタンで逆方向、⇔ボタンで入替）
+const chkHighlight = document.getElementById('chk-highlight');
+const chevronMat = new THREE.MeshBasicMaterial({ color: 0xd93a1e, transparent: true, opacity: 0.9, depthWrite: false });
+const chevronBarGeo = new THREE.BoxGeometry(0.33, 0.07, 0.02);
+function makeChevron() {
+  // ローカル空間：+X向きの「>」、面の法線は+Z
+  const g = new THREE.Group();
+  const ang = Math.PI - 0.52;
+  const b1 = new THREE.Mesh(chevronBarGeo, chevronMat);
+  b1.position.set(0.02, 0.08, 0);
+  b1.rotation.z = ang;
+  b1.renderOrder = 4;
+  const b2 = new THREE.Mesh(chevronBarGeo, chevronMat);
+  b2.position.set(0.02, -0.08, 0);
+  b2.rotation.z = -ang;
+  b2.renderOrder = 4;
+  g.add(b1); g.add(b2);
+  return g;
+}
+function refreshChevrons() {
+  while (chevronGroup.children.length) chevronGroup.remove(chevronGroup.children[0]);
+  // 配置は純粋関数で計算する（各小キューブの実際の姿勢から面を求めるので、
+  // 45度で確定した層でもシェブロンが面に埋まらない）
+  const placements = computeChevronPlacements(state.cubies, preview.axisIdx, preview.layer, chevronSign);
+  for (const p of placements) {
+    const m = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(p.t[0], p.t[1], p.t[2]),
+      new THREE.Vector3(p.b[0], p.b[1], p.b[2]),
+      new THREE.Vector3(p.n[0], p.n[1], p.n[2])
+    );
+    const ch = makeChevron();
+    ch.quaternion.setFromRotationMatrix(m);
+    ch.position.set(p.position[0], p.position[1], p.position[2]);
+    chevronGroup.add(ch);
+  }
+  chevronGroup.visible = chkChevron.checked;
+}
+chkChevron.addEventListener('change', () => { chevronGroup.visible = chkChevron.checked; });
+document.getElementById('btn-chevron-flip').addEventListener('click', () => { chevronSign = -chevronSign; refreshChevrons(); });
+// アクティブ表示チェックの切り替えは、面の上書き表示に反映する（判定は refreshFaceColors 側）
+chkHighlight.addEventListener('change', () => refreshFaceColors());
+
+// ===== 出力プレビュー（ガイド図に近い見た目：色面を不透明にする。シェブロン・アクティブ表示は各チェックに従う）=====
+const chkPreview = document.getElementById('chk-preview');
+function applyPreviewMode() {
+  const on = chkPreview.checked;
+  for (const view of cubieViews.values()) {
+    for (const f of FACE_LIST) {
+      // 表裏どちらのマテリアルにも同じ表示状態（透明扱い・奥行き書き込み）を適用する。
+      // 不透明度の値は面ごとに異なるため、ここでは触らず refreshFaceColors 側で決める
+      for (const mat of [view.faceMats[f].front, view.faceMats[f].back]) {
+        // 出力用の姿では奥行きを書き込んで、裏側の面やシェブロンが透けないようにする
+        mat.transparent = !on;
+        mat.depthWrite = on;
+        mat.needsUpdate = true;
+      }
+    }
+  }
+  // シェブロンはプレビュー中はベタの記号に見えるよう不透明度を1にする（表示自体はチェックに従う）
+  chevronMat.opacity = on ? 1 : 0.9;
+  chevronMat.transparent = !on;
+  chevronMat.depthWrite = on;
+  chevronMat.needsUpdate = true;
+  // 表示色と面ごとの不透明度を再計算する（アクティブ表示の面もプレビューでは不透明になる）
+  refreshFaceColors();
+}
+chkPreview.addEventListener('change', applyPreviewMode);
+
+// ===== PNG画像の書き出し =====
+// 現在の視点・現在の状態（未確定のプレビュー回転を含む見た目）を、出力用の姿で1024×1024のPNGにする。
+// 出力用の姿：プレビューのチェック状態に関わらず一時的にプレビュー相当へ切り替える
+// （色面は不透明、アクティブ表示の面も不透明の薄黄色で出る、シェブロンは表示チェックに従い不透明）。
+// 切り替えた表示状態（チェック・不透明度）とレンダラサイズは、書き出し後にすべて元に戻す。
+// 背景はレンダラーのクリア色として描かれるため、共有パネルの背景設定（RGB・透過）がそのまま反映され、
+// 透過を指定した場合はPNG自体も透過になる。
+function exportPNG() {
+  const SIZE = 1024;
+  const savedPreview = chkPreview.checked;
+  const savedPixelRatio = renderer.getPixelRatio();
+  // 出力用の姿にする
+  chkPreview.checked = true;
+  applyPreviewMode(); // 面の不透明度=1、シェブロン不透明度=1、表示色を再計算
+  renderer.setPixelRatio(1);
+  renderer.setSize(SIZE, SIZE, false); // 表示上の大きさは変えず、描画バッファだけ正方形にする
+  camera.aspect = 1;
+  camera.updateProjectionMatrix();
+  refreshTransforms(); // プレビュー回転を含む現在の見た目にする
+  applyCamera();
+  renderer.render(scene, camera);
+  // 描画バッファが有効なうちに同期で取り込む（preserveDrawingBufferなしでも確実に拾える）
+  const dataUrl = renderer.domElement.toDataURL('image/png');
+  // 表示状態をすべて元に戻す（次の描画ループで画面用のサイズ・姿に復帰する）
+  chkPreview.checked = savedPreview;
+  applyPreviewMode();
+  renderer.setPixelRatio(savedPixelRatio);
+  resize(); // レンダラサイズとカメラのアスペクト比を画面用に戻す
+  // ダウンロード
+  const now = new Date();
+  const p2 = n => String(n).padStart(2, '0');
+  const filename = 'cube_' + now.getFullYear() + p2(now.getMonth() + 1) + p2(now.getDate()) +
+    '_' + p2(now.getHours()) + p2(now.getMinutes()) + p2(now.getSeconds()) + '.png';
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setMsg('画像を保存しました（' + filename + '）');
+}
+document.getElementById('btn-export-png').addEventListener('click', exportPNG);
+
+// ===== 背景色の設定（状態の共有パネル）=====
+// R/G/B（0〜255）と透過度（0〜100％）を、スライダーと数値入力の併用で決める。
+// 作図状態の自動保存とは別のキーで localStorage に保存し、開き直しても復元する。
+// ゲームモードの開始・終了では触らないので、設定が変わったり消えたりしない。
+const BG_KEY = 'cubeToolBackground';
+let bgState = parseBackground(null);
+try { bgState = parseBackground(localStorage.getItem(BG_KEY)); } catch (e) { /* 読めない環境では初期値のまま */ }
+const bgChannels = [
+  { key: 'r', max: 255, slider: document.getElementById('bg-r-slider'), num: document.getElementById('bg-r-num') },
+  { key: 'g', max: 255, slider: document.getElementById('bg-g-slider'), num: document.getElementById('bg-g-num') },
+  { key: 'b', max: 255, slider: document.getElementById('bg-b-slider'), num: document.getElementById('bg-b-num') },
+  { key: 't', max: 100, slider: document.getElementById('bg-t-slider'), num: document.getElementById('bg-t-num') }
+];
+const bgSwatchColor = document.getElementById('bg-swatch-color');
+function applyBackground() {
+  // クリア色にアルファを持たせることで、画面でもPNGでも透過がそのまま出る
+  renderer.setClearColor(new THREE.Color(bgState.r / 255, bgState.g / 255, bgState.b / 255), bgAlpha(bgState.t));
+  wrap.classList.toggle('checker-bg', bgState.t > 0); // 透過がある時はキャンバスの後ろに市松模様
+  bgSwatchColor.style.background = bgRgbaCss(bgState);
+  try { localStorage.setItem(BG_KEY, serializeBackground(bgState)); } catch (e) { /* 保存できない環境では何もしない */ }
+}
+function syncBgControls() {
+  for (const ch of bgChannels) {
+    ch.slider.value = bgState[ch.key];
+    ch.num.value = bgState[ch.key];
+  }
+}
+function setBgChannel(key, max, value) {
+  bgState[key] = clampChannel(value, max);
+  syncBgControls(); // スライダーと数値入力を連動させる
+  applyBackground();
+}
+for (const ch of bgChannels) {
+  ch.slider.addEventListener('input', () => setBgChannel(ch.key, ch.max, ch.slider.value));
+  ch.num.addEventListener('input', () => { if (ch.num.value !== '') setBgChannel(ch.key, ch.max, ch.num.value); });
+  ch.num.addEventListener('change', () => setBgChannel(ch.key, ch.max, ch.num.value));
+}
+// 背景の候補ボタン（BG_PRESETS から生成）。タップすると背景がその色になり、
+// スライダー・数値入力・色見本も syncBgControls と applyBackground で追随する。
+const bgPresetsEl = document.getElementById('bg-presets');
+for (const preset of BG_PRESETS) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'bg-preset';
+  const sw = document.createElement('span');
+  if (preset.t === 100) {
+    sw.className = 'bg-preset-swatch checker'; // 透明の見本は市松模様で示す
+  } else {
+    sw.className = 'bg-preset-swatch';
+    sw.style.background = 'rgb(' + preset.r + ',' + preset.g + ',' + preset.b + ')';
+  }
+  const nm = document.createElement('span');
+  nm.className = 'bg-preset-name';
+  nm.textContent = preset.name;
+  btn.appendChild(sw);
+  btn.appendChild(nm);
+  btn.addEventListener('click', () => {
+    bgState = applyBgPreset(bgState, preset);
+    syncBgControls();
+    applyBackground(); // 画面・色見本・localStorage保存まで反映する
+  });
+  bgPresetsEl.appendChild(btn);
+}
+syncBgControls();
+applyBackground();
+
+// ===== 簡易オービット（ドラッグ回転／ホイール・ピンチでズーム）=====
+const orbit = { theta: 0.69, phi: 1.12, radius: 8.4 };
+function applyCamera() {
+  const sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
+  camera.position.set(
+    orbit.radius * sp * Math.sin(orbit.theta),
+    orbit.radius * cp,
+    orbit.radius * sp * Math.cos(orbit.theta)
+  );
+  camera.lookAt(0, 0, 0);
+}
+function resize() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+function renderLoop() {
+  refreshTransforms();
+  applyCamera();
+  renderer.render(scene, camera);
+  requestAnimationFrame(renderLoop);
+}
+
+// ===== クリックで小キューブ選択（仕様書 4-3）=====
+const raycaster = new THREE.Raycaster();
+function raycastCubie(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  scene.updateMatrixWorld();
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(hitboxes, false);
+  if (!hits.length) return null;
+  const hit = hits[0];
+  const cubieId = hit.object.userData.cubieId;
+  const local = hit.object.worldToLocal(hit.point.clone());
+  const ax = Math.abs(local.x), ay = Math.abs(local.y), az = Math.abs(local.z);
+  let face;
+  if (ax >= ay && ax >= az) face = local.x >= 0 ? 'R' : 'L';
+  else if (ay >= ax && ay >= az) face = local.y >= 0 ? 'U' : 'D';
+  else face = local.z >= 0 ? 'F' : 'B';
+  return { id: cubieId, face };
+}
+function pickCubie(clientX, clientY) {
+  if (gameMode) return; // ゲームモードではタップしても編集パネルは開かない
+  const r = raycastCubie(clientX, clientY);
+  if (r) selectCubie(r.id, r.face);
+}
+
+const pointers = new Map();
+let downX = 0, downY = 0, moved = false, pinchDist = 0;
+const el = renderer.domElement;
+el.addEventListener('pointerdown', e => {
+  el.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) { downX = e.clientX; downY = e.clientY; moved = false; }
+  if (pointers.size === 2) {
+    const p = Array.from(pointers.values());
+    pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+    moved = true;
+    swipeStart = null; // 2本目の指が触れたらスワイプ判定は取り消す
+  }
+  // ゲームモード：小キューブの面から始まるドラッグは「層を回すスワイプ」として扱う
+  if (gameMode && pointers.size === 1) {
+    const r = raycastCubie(e.clientX, e.clientY);
+    if (r) {
+      const c = getCubie(r.id);
+      const t = effectiveTransform(c, preview);
+      swipeStart = {
+        x: e.clientX, y: e.clientY, done: false,
+        normal: quatRotateVec(t.quat, DIR_VECTORS[r.face]).map(v => Math.round(v)),
+        pos: t.pos.map(v => Math.round(v))
+      };
+    } else {
+      swipeStart = null; // キューブ以外の場所から始まるドラッグは視点回転
+    }
+  }
+});
+el.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    if (gameMode && swipeStart) {
+      handleGameSwipe(e); // ゲームモードで面から始めたドラッグは視点を回さずスワイプ判定へ
+    } else {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) moved = true;
+      if (moved) {
+        orbit.theta -= dx * 0.006;
+        orbit.phi = Math.min(Math.PI - 0.15, Math.max(0.15, orbit.phi - dy * 0.006));
+      }
+    }
+  } else if (pointers.size === 2) {
+    const p = Array.from(pointers.values());
+    const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+    if (pinchDist > 0 && d > 0) {
+      orbit.radius = Math.min(16, Math.max(4.5, orbit.radius * (pinchDist / d)));
+    }
+    pinchDist = d;
+  }
+});
+function endPointer(e) {
+  const wasSingle = pointers.size === 1 && pointers.has(e.pointerId);
+  pointers.delete(e.pointerId);
+  if (gameMode) { if (wasSingle) swipeStart = null; return; } // ゲームモードのタップでは何もしない
+  if (wasSingle && !moved) pickCubie(e.clientX, e.clientY);
+}
+el.addEventListener('pointerup', endPointer);
+el.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); swipeStart = null; });
+el.addEventListener('wheel', e => {
+  e.preventDefault();
+  orbit.radius = Math.min(16, Math.max(4.5, orbit.radius * (1 + Math.sign(e.deltaY) * 0.09)));
+}, { passive: false });
+
+// ===== 視点プリセット（作業用のみ。状態データ・文字列・出力には含めない）=====
+// theta: +Z（前）から見た方位角、phi: +Y（上）からの極角。距離は現在のズームを維持する。
+const VIEW_PRESETS = {
+  base:   { theta: 0.69, phi: 1.12 },            // 基本：前・右・上
+  left:   { theta: -0.69, phi: 1.12 },           // 左斜め：前・左・上
+  back:   { theta: Math.PI - 0.69, phi: 1.12 },  // 後ろ斜め：後・右・上
+  front:  { theta: 0, phi: Math.PI / 2 },        // 正面：前だけ
+  top:    { theta: 0.69, phi: 0.02 },            // 真上：上だけ（真下ろしは lookAt が不安定なため僅かに傾ける）
+  bottom: { theta: 0.69, phi: Math.PI - 1.12 }   // 下側：前・右・下
+};
+document.querySelectorAll('[data-view]').forEach(b => {
+  b.addEventListener('click', () => {
+    const p = VIEW_PRESETS[b.dataset.view];
+    if (!p) return;
+    orbit.theta = p.theta;
+    orbit.phi = p.phi;
+  });
+});
+
+// ===== 編集パネル（展開図）=====
+const editPanel = document.getElementById('edit-panel');
+const selInfo = document.getElementById('sel-info');
+const FACE_JA = { U: '上', D: '下', L: '左', R: '右', F: '前', B: '後' };
+const DARK_TEXT = { 1: '#222', 5: '#222', 7: '#222' }; // 白・黄・アクティブの面は黒文字、それ以外は白文字
+
+function getCubie(id) { return state.cubies.find(c => c.id === id); }
+
+function refreshNet() {
+  if (selectedId === null) return;
+  const c = getCubie(selectedId);
+  selInfo.textContent = '選択中：小キューブ #' + c.id +
+    '（初期位置 x=' + ((c.id % 3) - 1) + ', y=' + (Math.floor(c.id / 3) % 3 - 1) + ', z=' + (Math.floor(c.id / 9) - 1) + '）' +
+    (selectedFace ? '／クリックした面：' + selectedFace + '（' + FACE_JA[selectedFace] + '）' : '');
+  for (const f of FACE_LIST) {
+    const div = document.getElementById('net-' + f.toLowerCase());
+    const col = c.faces[f];
+    div.classList.toggle('checker', col === 0);
+    div.style.background = col === 0 ? '' : COLORS[col];
+    div.style.color = col === 0 ? '#555' : (DARK_TEXT[col] || '#fff');
+    div.classList.toggle('clicked', f === selectedFace);
+  }
+  refreshPaintTarget();
+}
+// 塗装対象の選択をすべて解除する
+function clearPaintTarget() {
+  paintTargetFaces.clear();
+  paintTargetInner = false;
+}
+// 塗装対象の選択状態を、展開図のマスと内側パネルの見た目へ反映する
+function refreshPaintTarget() {
+  for (const f of FACE_LIST) {
+    const div = document.getElementById('net-' + f.toLowerCase());
+    div.classList.toggle('target', paintTargetFaces.has(f));
+  }
+  btnInnerFill.classList.toggle('target', paintTargetInner);
+}
+function selectCubie(id, face) {
+  selectedId = id;
+  selectedFace = face || null;
+  clearPaintTarget(); // 別の小キューブを開いたら塗装対象の選択はリセット
+  paintTargetFaces.add(face || 'F'); // 開いた直後は、タップした面（前面）だけが選択中
+  editPanel.hidden = false;
+  refreshFaceColors();
+  refreshNet();
+}
+document.querySelectorAll('.net-face').forEach(div => {
+  div.addEventListener('click', () => {
+    if (selectedId === null) return;
+    // 面をタップしたら選択／解除の切り替え（塗装はパレットの色を押した時に行う）
+    const f = div.dataset.face;
+    if (paintTargetFaces.has(f)) paintTargetFaces.delete(f);
+    else paintTargetFaces.add(f);
+    paintTargetInner = false; // 展開図の面を選んだら内側の選択は解除（対象は常にどちらか一方）
+    refreshPaintTarget();
+  });
+});
+document.getElementById('btn-clear6').addEventListener('click', () => {
+  if (selectedId === null) return;
+  const c = getCubie(selectedId);
+  for (const f of FACE_LIST) { c.faces[f] = 0; exemptPaintedFace(c, f); }
+  refreshFaceColors(); refreshNet();
+  autoSave();
+});
+document.getElementById('btn-fill6').addEventListener('click', () => {
+  if (selectedId === null) return;
+  const c = getCubie(selectedId);
+  for (const f of FACE_LIST) { c.faces[f] = selectedColor; exemptPaintedFace(c, f); }
+  refreshFaceColors(); refreshNet();
+  autoSave();
+});
+// 「その他の操作」（全面の規定色〜編集を閉じる）の開閉。普段は畳んでおいて塗りやすくする
+const editExtras = document.getElementById('edit-extras');
+const btnToggleExtras = document.getElementById('btn-toggle-extras');
+btnToggleExtras.addEventListener('click', () => {
+  editExtras.hidden = !editExtras.hidden;
+  btnToggleExtras.textContent = editExtras.hidden ? 'その他の操作を開く' : 'その他の操作を閉じる';
+});
+document.getElementById('btn-close-edit').addEventListener('click', () => {
+  selectedId = null; selectedFace = null;
+  clearPaintTarget(); // パネルを閉じたら塗装対象の選択はリセット
+  refreshPaintTarget();
+  editPanel.hidden = true;
+  refreshFaceColors();
+});
+
+// 全面を規定色にする（本体は純粋関数の paintScheme。SCHEMES も純粋関数ブロックで定義）
+function applyScheme(scheme) {
+  activeExempt.clear(); // 配色の一括適用ではアクティブ表示の免除は全部消える
+  paintScheme(state, scheme);
+  refreshFaceColors(); refreshNet();
+  autoSave(); // ゲーム開始時は suppressAutoSave で止まる
+}
+document.getElementById('btn-scheme-megahouse').addEventListener('click', () => selectScheme('megahouse'));
+document.getElementById('btn-scheme-tsukuda').addEventListener('click', () => selectScheme('tsukuda'));
+document.getElementById('btn-shuffle').addEventListener('click', () => {
+  commitPending(); // 未確定のプレビューがあれば先に確定してから混ぜる
+  activeExempt.clear(); // シャッフルではアクティブ表示の免除は全部消える
+  applyMoves(state, makeScramble(20, Math.random)); // 実際の回転として焼き込むので、必ず組み上げられる状態になる
+  refreshFaceColors();
+  refreshChevrons();
+  if (selectedId !== null) refreshNet();
+  setMsg('シャッフルしました（20手）');
+  autoSave();
+});
+
+// 「上面を変更」：配色全体を物理的に回した向きで塗り直す。
+// 向きは6通り（恒等、X軸+90度、X軸180度、X軸-90度、Z軸+90度、Z軸-90度）を順にたどり、
+// 上面に来る色が6色すべてを一巡する（7回目で最初に戻る）。
+const ORIENTATIONS = [
+  [0, 0, 0, 1],
+  quatFromAxisAngle(0, 90),
+  quatFromAxisAngle(0, 180),
+  quatFromAxisAngle(0, -90),
+  quatFromAxisAngle(2, 90),
+  quatFromAxisAngle(2, -90)
+];
+function faceFromVector(v) {
+  const r = v.map(x => Math.round(x));
+  for (const f of FACE_LIST) {
+    const d = DIR_VECTORS[f];
+    if (d[0] === r[0] && d[1] === r[1] && d[2] === r[2]) return f;
+  }
+  return null;
+}
+function rotatedScheme(scheme, q) {
+  const out = {};
+  for (const f of FACE_LIST) {
+    const w = faceFromVector(quatRotateVec(q, DIR_VECTORS[f]));
+    out[w] = scheme[f];
+  }
+  return out;
+}
+let currentSchemeKey = 'tsukuda'; // 未選択時の既定はツクダ式
+let orientationIdx = 0;
+const topColorNameEl = document.getElementById('top-color-name');
+function applyCurrentScheme() {
+  const m = rotatedScheme(SCHEMES[currentSchemeKey], ORIENTATIONS[orientationIdx]);
+  applyScheme(m);
+  topColorNameEl.textContent = COLOR_NAMES[m.U];
+}
+function selectScheme(key) {
+  currentSchemeKey = key;
+  orientationIdx = 0; // 配色を選んだら向きは初期（上面＝白）に戻す
+  applyCurrentScheme();
+}
+document.getElementById('btn-rotate-top').addEventListener('click', () => {
+  orientationIdx = (orientationIdx + 1) % ORIENTATIONS.length;
+  applyCurrentScheme();
+});
+
+// パレットの色を押した時の塗装：先に選ばれた対象（展開図の選択面／内側全体）があればその色で塗る。
+// 対象が選ばれていなければ何も塗らず、現在の色として保持するだけ。塗った後も選択は維持する。
+function applyColorToTarget(col) {
+  if (paintTargetFaces.size > 0 && selectedId !== null) {
+    const c = getCubie(selectedId);
+    for (const f of paintTargetFaces) { c.faces[f] = col; exemptPaintedFace(c, f); }
+    refreshFaceColors();
+    refreshNet();
+    autoSave();
+  } else if (paintTargetInner) {
+    const targets = collectInnerFaces(state);
+    for (const t of targets) { t.cubie.faces[t.face] = col; exemptPaintedFace(t.cubie, t.face); }
+    lastInnerColor = col;
+    refreshInnerSwatch();
+    refreshFaceColors();
+    refreshNet();
+    setMsg(col === 0
+      ? '内側の面をすべて無色に戻しました（' + targets.length + '面）'
+      : '内側の面を' + COLOR_NAMES[col] + 'で塗りました（' + targets.length + '面）');
+    autoSave();
+  }
+}
+
+// パレット生成（0=無色〜7=アクティブ）
+const paletteEl = document.getElementById('palette');
+function setPaletteColor(col) {
+  selectedColor = col;
+  paletteEl.querySelectorAll('.swatch').forEach((x, i) => x.classList.toggle('sel', i === col));
+}
+for (let col = 0; col <= 7; col++) {
+  const b = document.createElement('button');
+  b.className = 'swatch' + (col === 0 ? ' checker' : '') + (col === selectedColor ? ' sel' : '');
+  if (col !== 0) b.style.background = COLORS[col];
+  const s = document.createElement('span');
+  s.className = 'sw-name';
+  s.textContent = COLOR_NAMES[col];
+  s.style.color = DARK_TEXT[col] || (col === 0 ? '#555' : '#fff');
+  b.appendChild(s);
+  b.addEventListener('click', () => {
+    setPaletteColor(col);
+    applyColorToTarget(col);
+  });
+  paletteEl.appendChild(b);
+}
+
+// ===== 内側の面を一括で塗る =====
+// 内側の面＝その面が向く先の隣セルに別の小キューブがいる面。
+// 判定は確定済み状態の丸めた位置で行う（45°で確定した状態でも破綻しない）。
+// 面データは小キューブのローカル方向で保持されているため、姿勢で面の向きを
+// 世界方向へ回し、隣セルが占有されているローカル面を「内側」として集める。
+function collectInnerFaces(st) {
+  const occupied = new Set(st.cubies.map(c => c.pos.map(v => Math.round(v)).join(',')));
+  const out = [];
+  for (const c of st.cubies) {
+    const rp = c.pos.map(v => Math.round(v));
+    for (const f of FACE_LIST) {
+      const w = quatRotateVec(c.quat, DIR_VECTORS[f]).map(v => Math.round(v));
+      if (occupied.has((rp[0] + w[0]) + ',' + (rp[1] + w[1]) + ',' + (rp[2] + w[2]))) {
+        out.push({ cubie: c, face: f });
+      }
+    }
+  }
+  return out;
+}
+let lastInnerColor = 7; // 最後に内側へ塗った色（パネルの色見本用。初期値は内側の標準色＝アクティブ）
+const btnInnerFill = document.getElementById('btn-inner-fill');
+function refreshInnerSwatch() {
+  btnInnerFill.classList.toggle('checker', lastInnerColor === 0);
+  btnInnerFill.style.background = lastInnerColor === 0 ? '' : COLORS[lastInnerColor];
+}
+btnInnerFill.addEventListener('click', () => {
+  // パネルをタップすると内側全体が塗装対象として選択される（塗装はパレットの色を押した時に行う）
+  paintTargetInner = true;
+  paintTargetFaces.clear(); // 内側を選んだら展開図側の選択は解除（対象は常にどちらか一方）
+  setPaletteColor(7); // 内側の標準色はアクティブ：選択色を自動でアクティブに切り替える（他の色を押せばその色で塗れる）
+  refreshPaintTarget();
+});
+
+// ===== 回転パネル =====
+const LAYER_LABELS = [
+  { '-1': '左の層', '0': '中央の層', '1': '右の層' },
+  { '-1': '下の層', '0': '中央の層', '1': '上の層' },
+  { '-1': '後の層', '0': '中央の層', '1': '前の層' }
+];
+const angleSlider = document.getElementById('angle-slider');
+const angleNum = document.getElementById('angle-num');
+const angleVal = document.getElementById('angle-val');
+
+function setAngle(deg) {
+  deg = Math.round(deg) || 0;
+  while (deg >= 360) deg -= 360;
+  while (deg <= -360) deg += 360;
+  preview.angleDeg = deg;
+  angleSlider.value = deg;
+  angleNum.value = deg;
+  angleVal.textContent = deg;
+}
+function commitPending() {
+  if (preview.angleDeg !== 0) {
+    commitPreview(state, preview);
+    setAngle(0);
+    refreshChevrons();
+    refreshFaceColors(); // 表示色を最新状態に合わせる
+    autoSave();
+  }
+}
+function refreshAxisLayerBtns() {
+  activeExempt.clear(); // 軸または層の選択が変わったら、アクティブ表示の免除は全部消える
+  document.querySelectorAll('#axis-btns button').forEach(b => {
+    b.classList.toggle('sel', Number(b.dataset.axis) === preview.axisIdx);
+  });
+  document.querySelectorAll('#layer-btns button').forEach(b => {
+    b.textContent = LAYER_LABELS[preview.axisIdx][b.dataset.layer];
+    b.classList.toggle('sel', Number(b.dataset.layer) === preview.layer);
+  });
+  refreshChevrons();
+  refreshFaceColors();
+}
+document.querySelectorAll('#axis-btns button').forEach(b => {
+  b.addEventListener('click', () => { commitPending(); preview.axisIdx = Number(b.dataset.axis); refreshAxisLayerBtns(); });
+});
+document.querySelectorAll('#layer-btns button').forEach(b => {
+  b.addEventListener('click', () => { commitPending(); preview.layer = Number(b.dataset.layer); refreshAxisLayerBtns(); });
+});
+angleSlider.addEventListener('input', () => setAngle(Number(angleSlider.value)));
+angleNum.addEventListener('change', () => setAngle(Number(angleNum.value)));
+document.querySelectorAll('#rotate-panel [data-angle]').forEach(b => {
+  b.addEventListener('click', () => {
+    chevronSign = Number(b.dataset.angle) > 0 ? 1 : -1; // 押したボタンの方向にシェブロンも向く
+    setAngle(preview.angleDeg + Number(b.dataset.angle));
+    refreshChevrons();
+  });
+});
+document.getElementById('btn-commit-rot').addEventListener('click', () => {
+  if (preview.angleDeg === 0) { setMsg('角度が0°です。スライダーで角度を付けてから確定してください。'); return; }
+  const a = preview.angleDeg;
+  commitPending();
+  setMsg('回転を確定しました（' + a + '°）');
+});
+document.getElementById('btn-cancel-rot').addEventListener('click', () => setAngle(0));
+document.getElementById('btn-pos-reset').addEventListener('click', () => {
+  // 色（faces）はそのままに、位置と姿勢だけを初期状態へ戻す
+  const freshById = new Map(createState().cubies.map(c => [c.id, c]));
+  for (const c of state.cubies) {
+    const f = freshById.get(c.id);
+    c.pos = f.pos.slice();
+    c.quat = f.quat.slice();
+  }
+  setAngle(0);
+  activeExempt.clear(); // 位置のリセットでもアクティブ表示の免除は全部消える
+  refreshChevrons();
+  refreshFaceColors();
+  setMsg('位置を元に戻しました（色はそのままです）。');
+  autoSave();
+});
+
+// ===== 共有・リセット =====
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setMsg(okMsg);
+  } catch (e) {
+    const ta = document.getElementById('state-text');
+    ta.value = text;
+    ta.focus(); ta.select();
+    setMsg('自動コピーできなかったため、欄に表示しました。長押し／右クリックでコピーしてください。');
+  }
+}
+document.getElementById('btn-copy-state').addEventListener('click', async () => {
+  commitPending();
+  const s = await serializeState(state);
+  document.getElementById('state-text').value = s;
+  await copyText(s, '状態文字列をコピーしました（' + s.length + '文字）');
+});
+document.getElementById('btn-copy-url').addEventListener('click', async () => {
+  commitPending();
+  const s = await serializeState(state);
+  const url = location.href.split(/[?#]/)[0] + '?s=' + s.replace('RCW1:', 'RCW1_');
+  await copyText(url, url.length > 2000
+    ? 'URLをコピーしました（' + url.length + '文字と長めです。切り詰められる環境では状態文字列の方が確実です）'
+    : 'URLをコピーしました');
+});
+document.getElementById('btn-import').addEventListener('click', async () => {
+  const text = document.getElementById('state-text').value;
+  if (!text.trim()) { setMsg('状態文字列が空です。'); return; }
+  if (!window.confirm('現在の状態を上書きして読み込みますか？')) return;
+  try {
+    state = await deserializeState(text);
+    activeExempt.clear(); // 読み込みではアクティブ表示の免除は全部消える
+    preview = { axisIdx: preview.axisIdx, layer: preview.layer, angleDeg: 0 };
+    setAngle(0);
+    selectedId = null; selectedFace = null; editPanel.hidden = true;
+    clearPaintTarget();
+    refreshFaceColors();
+    refreshChevrons();
+    setMsg('状態を読み込みました。');
+    autoSave();
+  } catch (e) {
+    setMsg('読み込みに失敗しました：' + e.message);
+  }
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (!window.confirm('全ての面を無色に戻し、回転も初期状態に戻しますか？')) return;
+  state = createState();
+  activeExempt.clear(); // リセットではアクティブ表示の免除は全部消える
+  setAngle(0);
+  selectedId = null; selectedFace = null; editPanel.hidden = true;
+  clearPaintTarget();
+  refreshFaceColors();
+  refreshChevrons();
+  setMsg('リセットしました。');
+  autoSave();
+});
+
+// ===== ゲームモード（解くモード）=====
+const RECORDS_KEY = 'cubeToolGameRecords';
+const SCHEME_NAMES = { tsukuda: 'ツクダ式', megahouse: 'メガハウス' };
+let gameMode = false;
+let gameSchemeKey = 'tsukuda';
+let gameScrambleCount = 20; // ゲーム開始時のシャッフル手数（10／20／30から選択）
+let gameStartTime = null;   // 最初の一手が確定するまで null（タイマー未開始）
+let gameTimerId = null;
+let gamePaused = false;     // 一時停止中か
+let gamePauseStart = null;  // 停止開始時刻（タイマー開始後の停止のみ記録）
+let gamePausedTotal = 0;    // 確定した停止時間の合計（経過時間から差し引く）
+let gameSavedChecks = null; // モードを抜ける時に戻すチェック状態
+let swipeStart = null;      // ゲーム中のスワイプ開始情報 {x, y, done, normal, pos}
+let gameHistory = [];       // ゲーム中のスワイプ回転の履歴（Undo用。全体回転は積まない）
+let gameRedoStack = [];     // Undoで取り消した手（Redo用。新しい手を回したら消す）
+const gameBar = document.getElementById('game-bar');
+const gameTimerEl = document.getElementById('game-timer');
+const gameControls = document.getElementById('game-controls');
+const rotatePanel = document.getElementById('rotate-panel');
+const sharePanel = document.getElementById('share-panel');
+const gameSection = document.getElementById('game-section');
+const canvasHint = document.getElementById('canvas-hint');
+const btnUndo = document.getElementById('btn-undo');
+const btnRedo = document.getElementById('btn-redo');
+const btnPause = document.getElementById('btn-pause');
+const pausedNote = document.getElementById('game-paused-note');
+function refreshUndoBtn() {
+  btnUndo.disabled = gameHistory.length === 0;
+  btnRedo.disabled = gameRedoStack.length === 0;
+}
+function updatePauseUI() {
+  btnPause.textContent = gamePaused ? '再開' : '一時停止';
+  pausedNote.hidden = !gamePaused;
+}
+function resetPause() {
+  gamePaused = false;
+  gamePauseStart = null;
+  gamePausedTotal = 0;
+  updatePauseUI();
+}
+// 停止区間を除いた実効の経過時間
+function gameElapsedMs() {
+  if (gameStartTime === null) return 0;
+  return elapsedExcludingPauses(performance.now(), gameStartTime, gamePausedTotal, gamePauseStart);
+}
+function gameTick() {
+  gameTimerEl.textContent = formatTime(gameElapsedMs());
+}
+
+function loadRecords() {
+  try {
+    const r = JSON.parse(localStorage.getItem(RECORDS_KEY));
+    return Array.isArray(r) ? r : [];
+  } catch (e) { return []; }
+}
+function saveRecords(records) {
+  try { localStorage.setItem(RECORDS_KEY, JSON.stringify(records)); } catch (e) { /* 保存できない環境では記録なしで続行 */ }
+}
+function formatDateTime(iso) {
+  const d = new Date(iso);
+  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+    String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function timeSpan(timeMs) {
+  const t = document.createElement('span');
+  t.className = 'clear-time';
+  t.textContent = formatTime(timeMs);
+  return t;
+}
+function renderRecords() {
+  const records = loadRecords();
+  const rankingEl = document.getElementById('game-ranking');
+  const historyEl = document.getElementById('game-history');
+  rankingEl.textContent = '';
+  const top = rankRecords(records, 3);
+  if (!top.length) {
+    rankingEl.textContent = 'まだ記録がありません';
+  } else {
+    top.forEach((r, i) => {
+      const div = document.createElement('div');
+      div.appendChild(document.createTextNode((i + 1) + '位　'));
+      div.appendChild(timeSpan(r.timeMs));
+      div.appendChild(document.createTextNode('（' + (SCHEME_NAMES[r.scheme] || r.scheme) + '／' + formatDateTime(r.date) + '）'));
+      rankingEl.appendChild(div);
+    });
+  }
+  historyEl.textContent = '';
+  const hist = historyRecords(records, 10);
+  if (!hist.length) {
+    historyEl.textContent = 'まだ記録がありません';
+  } else {
+    hist.forEach(r => {
+      const div = document.createElement('div');
+      div.appendChild(document.createTextNode(formatDateTime(r.date) + '　'));
+      div.appendChild(timeSpan(r.timeMs));
+      div.appendChild(document.createTextNode('（' + (SCHEME_NAMES[r.scheme] || r.scheme) + '）'));
+      historyEl.appendChild(div);
+    });
+  }
+}
+function stopGameTimer() {
+  if (gameTimerId !== null) { clearInterval(gameTimerId); gameTimerId = null; }
+}
+function enterGameMode() {
+  gameMode = true;
+  gameStartTime = null;
+  resetPause();
+  gameHistory = [];
+  gameRedoStack = [];
+  refreshUndoBtn();
+  gameSavedChecks = {
+    chevron: chkChevron.checked,
+    highlight: chkHighlight.checked,
+    preview: chkPreview.checked
+  };
+  // 面は強制的に不透明、シェブロンとアクティブ表示は強制オフ（抜ける時に元のチェックへ戻す）
+  chkChevron.checked = false;
+  chkHighlight.checked = false;
+  chkPreview.checked = true;
+  applyPreviewMode();
+  refreshChevrons();
+  refreshFaceColors();
+  editPanel.hidden = true;
+  rotatePanel.hidden = true;
+  sharePanel.hidden = true;
+  gameSection.hidden = true;
+  canvasHint.hidden = true;
+  gameBar.hidden = false;
+  gameControls.hidden = false;
+  gameTimerEl.textContent = '0:00.0';
+}
+function exitGameMode() {
+  stopGameTimer();
+  gameMode = false;
+  resetPause();
+  swipeStart = null;
+  gameHistory = [];
+  gameRedoStack = [];
+  refreshUndoBtn();
+  if (gameSavedChecks) {
+    chkChevron.checked = gameSavedChecks.chevron;
+    chkHighlight.checked = gameSavedChecks.highlight;
+    chkPreview.checked = gameSavedChecks.preview;
+    gameSavedChecks = null;
+  }
+  applyPreviewMode();
+  refreshChevrons();
+  refreshFaceColors();
+  rotatePanel.hidden = false;
+  sharePanel.hidden = false;
+  gameSection.hidden = false;
+  canvasHint.hidden = false;
+  gameBar.hidden = true;
+  gameControls.hidden = true;
+}
+function startGame(schemeKey) {
+  commitPending(); // 未確定のプレビューがあれば先に確定してから始める
+  selectedId = null; selectedFace = null;
+  clearPaintTarget();
+  refreshPaintTarget();
+  editPanel.hidden = true;
+  refreshFaceColors();
+  gameSchemeKey = schemeKey;
+  // ゲーム用の配色とシャッフルでは、作図状態の自動保存を上書きしない
+  suppressAutoSave = true;
+  selectScheme(schemeKey); // (1) 配色を全面に適用（上面＝白の初期向き）
+  applyMoves(state, makeScramble(gameScrambleCount, Math.random)); // (2) 合法手順で混ぜる
+  suppressAutoSave = false;
+  refreshFaceColors();
+  refreshChevrons();
+  enterGameMode(); // (3) ゲームモードに入る
+  setMsg('ゲーム開始（' + SCHEME_NAMES[schemeKey] + '配色／' + gameScrambleCount + '手）。面をスワイプすると層が回ります。');
+}
+function afterGameMove() {
+  if (gameStartTime === null) {
+    // 最初の一手が確定した瞬間にタイマー開始
+    gameStartTime = performance.now();
+    gameTimerId = setInterval(gameTick, 47);
+  }
+  if (isSolved(state)) {
+    const elapsed = gameElapsedMs();
+    const records = loadRecords();
+    records.push({ date: new Date().toISOString(), scheme: gameSchemeKey, timeMs: Math.round(elapsed) });
+    saveRecords(records);
+    renderRecords();
+    showClearScreen(elapsed); // タイマーを止めてクリア画面を出し、閉じたら作図モードへ戻る
+  }
+}
+// ===== クリア画面（桜の花吹雪）=====
+const clearOverlay = document.getElementById('clear-overlay');
+const clearTimeEl = document.getElementById('clear-time');
+let clearShown = false;
+let clearTimerId = null;
+let clearElapsedMs = 0;
+function showClearScreen(elapsed) {
+  if (clearShown) return;
+  clearShown = true;
+  clearElapsedMs = elapsed;
+  stopGameTimer();
+  gameTimerEl.textContent = formatTime(elapsed);
+  clearTimeEl.textContent = formatTime(elapsed);
+  // 花びらを生成（前回の分は消してから）
+  clearOverlay.querySelectorAll('.petal').forEach(p => p.remove());
+  const petalColors = ['#f7a8bc', '#fbc2d4', '#f48fb1', '#f9c5d5'];
+  for (let i = 0; i < 26; i++) {
+    const p = document.createElement('div');
+    p.className = 'petal';
+    const size = 9 + Math.random() * 9;
+    p.style.width = size + 'px';
+    p.style.height = (size * 0.82) + 'px';
+    p.style.left = (Math.random() * 100) + '%';
+    p.style.setProperty('--sway', Math.round(Math.random() * 120 - 60) + 'px');
+    p.style.animationDuration = (2.1 + Math.random() * 1.4) + 's';
+    p.style.animationDelay = (Math.random() * 0.7) + 's';
+    p.style.background = petalColors[i % petalColors.length];
+    clearOverlay.appendChild(p);
+  }
+  clearOverlay.hidden = false;
+  clearTimerId = setTimeout(closeClearScreen, 2800); // 2〜3秒で自動で閉じる
+}
+function closeClearScreen() {
+  if (!clearShown) return;
+  clearShown = false;
+  if (clearTimerId !== null) { clearTimeout(clearTimerId); clearTimerId = null; }
+  clearOverlay.hidden = true;
+  const msg = 'クリア！ タイム ' + formatTime(clearElapsedMs) + '（' + SCHEME_NAMES[gameSchemeKey] + '配色）';
+  exitGameMode();
+  setMsg(msg);
+}
+clearOverlay.addEventListener('click', closeClearScreen); // タップで即座に閉じる
+// ゲーム中のスワイプ：開始点からの移動量がしきい値を超えたら、その方向へ1回だけ回す
+function handleGameSwipe(e) {
+  if (gamePaused) return; // 一時停止中はスワイプ回転を受け付けない
+  if (!swipeStart || swipeStart.done) return;
+  const dx = e.clientX - swipeStart.x;
+  const dy = e.clientY - swipeStart.y;
+  if (Math.hypot(dx, dy) < 24) return;
+  swipeStart.done = true;
+  moved = true;
+  // 画面上のスワイプ量を、カメラの右方向・上方向を使って世界ベクトルへ直す
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  const dir = right.multiplyScalar(dx).add(up.multiplyScalar(-dy));
+  const move = decideSwipeRotation(swipeStart.normal, swipeStart.pos, [dir.x, dir.y, dir.z]);
+  commitPreview(state, move);
+  gameHistory.push(move); // Undo用に履歴へ積む
+  gameRedoStack = []; // 新しい手を回したらRedoは消す
+  refreshUndoBtn();
+  refreshFaceColors();
+  refreshChevrons();
+  afterGameMove();
+}
+document.getElementById('btn-game-tsukuda').addEventListener('click', () => startGame('tsukuda'));
+document.getElementById('btn-game-megahouse').addEventListener('click', () => startGame('megahouse'));
+// シャッフル手数の選択（ゲーム開始時に反映。作図用シャッフルは20手のまま）
+document.querySelectorAll('#scramble-btns button').forEach(b => {
+  b.addEventListener('click', () => {
+    gameScrambleCount = Number(b.dataset.scramble);
+    document.querySelectorAll('#scramble-btns button').forEach(x => x.classList.toggle('sel', x === b));
+  });
+});
+// 一時停止：タイマーの計測を止め、その間はスワイプ回転と持ち替えを受け付けない。ギブアップは押せるまま。
+btnPause.addEventListener('click', () => {
+  if (!gameMode) return;
+  if (!gamePaused) {
+    gamePaused = true;
+    if (gameStartTime !== null) {
+      gamePauseStart = performance.now();
+      stopGameTimer();
+      gameTick(); // 止まった時点の時間で表示を固定する
+    }
+  } else {
+    gamePaused = false;
+    if (gamePauseStart !== null) {
+      gamePausedTotal += performance.now() - gamePauseStart; // 停止区間を合計へ確定する
+      gamePauseStart = null;
+    }
+    if (gameStartTime !== null && gameTimerId === null) {
+      gameTimerId = setInterval(gameTick, 47); // 計測を再開する
+    }
+  }
+  updatePauseUI();
+});
+document.getElementById('btn-giveup').addEventListener('click', () => {
+  if (!gameMode) return;
+  if (!window.confirm('ギブアップしますか？（記録は残りません）')) return;
+  exitGameMode(); // タイマーは exitGameMode 内で止まる。記録はしない
+  setMsg('ギブアップしました。作図モードに戻りました。');
+});
+// 持ち替え（全体回転）：「手」ではないので、タイマーは始めず、クリア判定もせず、履歴にも積まない
+function gameWholeRotate(axisIdx, angleDeg) {
+  if (!gameMode || gamePaused) return; // 一時停止中は持ち替えも受け付けない
+  applyWholeRotation(state, axisIdx, angleDeg);
+  refreshFaceColors();
+  refreshChevrons();
+}
+document.getElementById('btn-rot-fwd').addEventListener('click', () => gameWholeRotate(0, 90));   // 前に倒す：上面が前面へ
+document.getElementById('btn-rot-back').addEventListener('click', () => gameWholeRotate(0, -90));  // 後ろに倒す：上面が後面へ
+document.getElementById('btn-rot-turn-l').addEventListener('click', () => gameWholeRotate(1, 90)); // 左へ回す：前面が右面へ
+document.getElementById('btn-rot-turn-r').addEventListener('click', () => gameWholeRotate(1, -90));// 右へ回す：前面が左面へ
+document.getElementById('btn-rot-left').addEventListener('click', () => gameWholeRotate(2, 90));   // 左に倒す：上面が左面へ
+document.getElementById('btn-rot-right').addEventListener('click', () => gameWholeRotate(2, -90)); // 右に倒す：上面が右面へ
+// ひっくり返す：前に倒す2回分（X軸180°）。全体回転なので「手」にはならず、履歴にも積まない
+document.getElementById('btn-flip').addEventListener('click', () => gameWholeRotate(0, 180));
+// Undo：最後のスワイプ回転を、同じ軸・同じ層への逆角度で取り消す。タイマーは止めない
+btnUndo.addEventListener('click', () => {
+  if (!gameMode) return;
+  const last = gameHistory.pop();
+  if (!last) return; // 履歴が空なら何もしない
+  commitPreview(state, { axisIdx: last.axisIdx, layer: last.layer, angleDeg: -last.angleDeg });
+  gameRedoStack.push(last); // 取り消した手はRedo用に積む
+  refreshUndoBtn();
+  refreshFaceColors();
+  refreshChevrons();
+  afterGameMove(); // クリア判定は通常の一手と同じ扱い
+});
+// Redo：Undoで取り消した手を、そのまま再適用する
+btnRedo.addEventListener('click', () => {
+  if (!gameMode) return;
+  const move = gameRedoStack.pop();
+  if (!move) return; // Redoスタックが空なら何もしない
+  commitPreview(state, move);
+  gameHistory.push(move); // 再適用した手はUndo履歴側に戻す
+  refreshUndoBtn();
+  refreshFaceColors();
+  refreshChevrons();
+  afterGameMove(); // クリア判定は通常の一手と同じ扱い
+});
+
+// ===== 初期化 =====
+(async function init() {
+  refreshAxisLayerBtns();
+  refreshFaceColors();
+  refreshChevrons();
+  refreshInnerSwatch(); // 内側パネルの色見本の初期値（アクティブ）を反映
+  renderRecords();
+  resize();
+  const sParam = new URLSearchParams(location.search).get('s');
+  if (sParam) {
+    try {
+      state = await deserializeState(sParam);
+      refreshFaceColors();
+      refreshChevrons();
+      setMsg('URLの状態を読み込みました。');
+    } catch (e) {
+      setMsg('URLの状態を読み込めませんでした：' + e.message);
+    }
+  } else {
+    // URL指定がなければ、前回保存された作図状態を自動で復元する
+    try {
+      const saved = localStorage.getItem(AUTOSAVE_KEY);
+      if (saved) {
+        state = await deserializeState(saved);
+        refreshFaceColors();
+        refreshChevrons();
+        setMsg('前回の作図状態を復元しました。');
+      }
+    } catch (e) { /* 復元できない保存データは無視して初期状態で始める */ }
+  }
+  requestAnimationFrame(renderLoop);
+})();
+</script>
+</body>
+</html>
